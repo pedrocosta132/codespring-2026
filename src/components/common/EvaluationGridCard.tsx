@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { Doc, Id } from '../../../convex/_generated/dataModel'
+import { BuyerDealScoreBadge } from '~/components/common/BuyerDealScoreBadge'
 import { evaluationStatusLabel } from './EvaluationLabels'
 import { EvaluationThumbnail } from './EvaluationThumbnail'
 
@@ -10,6 +11,8 @@ export type EvaluationGridRow = {
   status: Doc<'evaluations'>['status']
   thumbnailUrl?: string
   listingTitle?: string
+  /** Mean of completed model scores when available. */
+  buyerDealScore?: number
 }
 
 function hostnameOnly(url: string): string {
@@ -41,15 +44,14 @@ export function EvaluationGridCard({ row }: { row: EvaluationGridRow }) {
       ? '/evaluate/$evaluationId/results'
       : '/evaluate/$evaluationId/progress'
 
-  const title =
-    row.listingTitle?.trim() || hostnameOnly(row.url) || row.url
+  const title = row.listingTitle?.trim() || hostnameOnly(row.url) || row.url
 
   return (
     <li>
       <Link
         to={to}
         params={{ evaluationId: row._id }}
-        className="hover:border-primary/40 group flex flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-xs transition-colors"
+        className="hover:border-primary/40 h-full group flex flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-xs transition-colors"
       >
         <EvaluationThumbnail
           thumbnailUrl={row.thumbnailUrl}
@@ -60,17 +62,24 @@ export function EvaluationGridCard({ row }: { row: EvaluationGridRow }) {
             <span className="text-muted-foreground font-mono text-[10px] leading-tight">
               {when}
             </span>
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${statusBadgeClass(row.status)}`}
-            >
-              {evaluationStatusLabel(row.status)}
+            <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              {row.buyerDealScore != null ? (
+                <BuyerDealScoreBadge score={row.buyerDealScore} />
+              ) : null}
+              {row.status !== 'completed' ? (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${statusBadgeClass(row.status)}`}
+                >
+                  {evaluationStatusLabel(row.status)}
+                </span>
+              ) : null}
             </span>
           </div>
           <p className="group-hover:text-primary line-clamp-2 text-sm font-medium leading-snug">
             {title}
           </p>
-          <p className="text-muted-foreground line-clamp-2 font-mono text-xs break-all">
-            {row.url}
+          <p className="mt-auto text-muted-foreground line-clamp-2 font-mono text-xs break-all">
+            {hostnameOnly(row.url)}
           </p>
         </div>
       </Link>

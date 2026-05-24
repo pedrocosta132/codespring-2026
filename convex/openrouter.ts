@@ -28,6 +28,14 @@ export type RiskFlagCategory =
 
 export type ComparisonSource = 'user_pasted' | 'model_suggested'
 
+export type BuyerDealScoreBreakdownSnake = {
+  risk_flags_band: number
+  listing_information: number
+  verification_load: number
+  comparison_and_pricing_signal: number
+  buyer_preparedness: number
+}
+
 export type ProductListingReview = {
   executive_summary: string
   claim_checklist: Array<{ listed: string; verify_via: string }>
@@ -46,6 +54,194 @@ export type ProductListingReview = {
     seller_messages: Array<string>
     return_policy_checklist: Array<string>
   }
+  overall_score: number
+  score_breakdown: BuyerDealScoreBreakdownSnake
+  score_rationale: string
+}
+
+/** Red-flag tier from count of risk_flags (max 20 points). */
+export function riskFlagsBandPoints(riskFlagCount: number): number {
+  if (riskFlagCount <= 0) return 20
+  if (riskFlagCount === 1) return 15
+  if (riskFlagCount === 2) return 10
+  return 0
+}
+
+const DISCRETIONARY_SCORE_KEYS = [
+  'listing_information',
+  'verification_load',
+  'comparison_and_pricing_signal',
+  'buyer_preparedness',
+] as const
+
+type DiscretionaryScores = Record<
+  (typeof DISCRETIONARY_SCORE_KEYS)[number],
+  number
+>
+
+function clampSubscore(value: number): number {
+  return Math.max(0, Math.min(20, Math.round(value)))
+}
+
+function parseSubscore(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
+  return clampSubscore(raw)
+}
+
+/** Max sum of the four non–risk-flag buckets (each 0–20). */
+function maxDiscretionarySum(riskFlagsBand: number): number {
+  return Math.min(80, 100 - riskFlagsBand)
+}
+
+type DiscretionaryCaps = Partial<Record<(typeof DISCRETIONARY_SCORE_KEYS)[number], number>>
+
+function capsFromRiskFlags(
+  riskFlags: Array<{ category: RiskFlagCategory }>,
+): DiscretionaryCaps {
+  const caps: DiscretionaryCaps = {}
+  const categories = new Set(riskFlags.map((flag) => flag.category))
+
+  if (categories.has('vague_specs')) {
+    caps.listing_information = 8
+    caps.verification_load = 12
+  }
+  if (categories.has('duplicate_media')) {
+    caps.listing_information = Math.min(caps.listing_information ?? 20, 12)
+    caps.comparison_and_pricing_signal = 10
+  }
+  if (categories.has('price_vs_market')) {
+    caps.comparison_and_pricing_signal = Math.min(
+      caps.comparison_and_pricing_signal ?? 20,
+      10,
+    )
+  }
+  if (categories.has('seller_refusal')) {
+    caps.buyer_preparedness = 10
+  }
+  if (categories.has('other')) {
+    caps.listing_information = Math.min(caps.listing_information ?? 20, 14)
+  }
+
+  if (riskFlags.length >= 2) {
+    for (const key of DISCRETIONARY_SCORE_KEYS) {
+      caps[key] = Math.min(caps[key] ?? 20, 10)
+    }
+  }
+  if (riskFlags.length >= 3) {
+    for (const key of DISCRETIONARY_SCORE_KEYS) {
+      caps[key] = Math.min(caps[key] ?? 20, 6)
+    }
+  }
+
+  return caps
+}
+
+function applyDiscretionaryCaps(
+  scores: DiscretionaryScores,
+  caps: DiscretionaryCaps,
+): DiscretionaryScores {
+  const capped = { ...scores }
+  for (const key of DISCRETIONARY_SCORE_KEYS) {
+    const max = caps[key]
+    if (max != null) {
+      capped[key] = Math.min(capped[key], max)
+    }
+  }
+  return capped
+}
+
+/** Scale down only when the model overshoots; never inflate low scores. */
+function scaleDiscretionaryDownToMax(
+  scores: DiscretionaryScores,
+  maxSum: number,
+): DiscretionaryScores {
+  const sum = DISCRETIONARY_SCORE_KEYS.reduce((acc, key) => acc + scores[key], 0)
+  if (sum <= maxSum) return scores
+
+  const ratio = maxSum / sum
+  const scaled = { ...scores }
+  let running = 0
+  for (let i = 0; i < DISCRETIONARY_SCORE_KEYS.length - 1; i++) {
+    const key = DISCRETIONARY_SCORE_KEYS[i]!
+    scaled[key] = clampSubscore(scores[key] * ratio)
+    running += scaled[key]
+  }
+  const lastKey = DISCRETIONARY_SCORE_KEYS[DISCRETIONARY_SCORE_KEYS.length - 1]!
+  scaled[lastKey] = clampSubscore(maxSum - running)
+  return scaled
+}
+
+function computeEnforcedBuyerDealScore(
+  riskFlags: Array<{ category: RiskFlagCategory; explanation: string }>,
+  parsed: Record<string, unknown>,
+): Pick<ProductListingReview, 'overall_score' | 'score_breakdown' | 'score_rationale'> {
+  const riskFlagCount = riskFlags.length
+  const risk_flags_band = riskFlagsBandPoints(riskFlagCount)
+
+  const breakdownRaw = parsed.score_breakdown ?? parsed.scoreBreakdown
+  const breakdownObj =
+    breakdownRaw && typeof breakdownRaw === 'object'
+      ? (breakdownRaw as Record<string, unknown>)
+      : parsed
+
+  /** Typical mediocre listing with one risk flag ≈ 50/100 overall. */
+  const defaults: DiscretionaryScores = {
+    listing_information: 8,
+    verification_load: 9,
+    comparison_and_pricing_signal: 9,
+    buyer_preparedness: 9,
+  }
+
+  let discretionary: DiscretionaryScores = {
+    listing_information:
+      parseSubscore(
+        breakdownObj.listing_information ?? breakdownObj.listingInformation,
+      ) ?? defaults.listing_information,
+    verification_load:
+      parseSubscore(
+        breakdownObj.verification_load ?? breakdownObj.verificationLoad,
+      ) ?? defaults.verification_load,
+    comparison_and_pricing_signal:
+      parseSubscore(
+        breakdownObj.comparison_and_pricing_signal ??
+          breakdownObj.comparisonAndPricingSignal ??
+          breakdownObj.comparison_pricing,
+      ) ?? defaults.comparison_and_pricing_signal,
+    buyer_preparedness:
+      parseSubscore(
+        breakdownObj.buyer_preparedness ?? breakdownObj.buyerPreparedness,
+      ) ?? defaults.buyer_preparedness,
+  }
+
+  discretionary = applyDiscretionaryCaps(
+    discretionary,
+    capsFromRiskFlags(riskFlags),
+  )
+  discretionary = scaleDiscretionaryDownToMax(
+    discretionary,
+    maxDiscretionarySum(risk_flags_band),
+  )
+  const score_breakdown: BuyerDealScoreBreakdownSnake = {
+    risk_flags_band,
+    ...discretionary,
+  }
+  const overall_score =
+    score_breakdown.risk_flags_band +
+    score_breakdown.listing_information +
+    score_breakdown.verification_load +
+    score_breakdown.comparison_and_pricing_signal +
+    score_breakdown.buyer_preparedness
+
+  let score_rationale = ''
+  const rationaleRaw = parsed.score_rationale ?? parsed.scoreRationale
+  if (typeof rationaleRaw === 'string') {
+    score_rationale = rationaleRaw.trim()
+  }
+  if (!score_rationale) {
+    score_rationale = `Overall buyer confidence ${overall_score}/100 (${riskFlagCount} risk flag${riskFlagCount === 1 ? '' : 's'}).`
+  }
+
+  return { overall_score, score_breakdown, score_rationale }
 }
 
 /** Shown when the URL is classified as not a product listing page. */
@@ -164,6 +360,17 @@ Your job:
    - other: other material risks
 3. Comparison table — Compare the subject listing to exactly 3 alternatives. Prefer items from the user's pasted alternatives when provided (source: user_pasted). Otherwise suggest plausible substitutes with clear disclaimers (source: model_suggested). Include subject label and 3 comparison rows with title, optional notes_or_url, optional estimated_price_band, optional differentiators, and source.
 4. Buyer script — Ready-to-send messages to ask the seller, plus a return/warranty/policy checklist grounded in what the listing actually states.
+5. Buyer deal score (0–100) — Skeptical calibration; five integer subscores (each 0–20) that MUST sum to exactly 100:
+   - First finalize "risk_flags", then set "risk_flags_band" ONLY from this table: 0 flags → 20; 1 flag → 15; 2 flags → 10; 3+ flags → 0.
+   - Anchor: a typical average marketplace listing should land near **50/100** overall — not 70+. Reserve 70+ for listings that are unusually clear, well-documented, and low-risk. Scores above 85 should be rare.
+   - "listing_information" (0–20): specificity/clarity of title, description, and specs. Marketing fluff, missing dimensions, or "contact for details" → single digits. **Never give 16+ if you flagged vague_specs.** **Never give 20/20 when any risk_flags exist.**
+   - "verification_load" (0–20): quality of claim_checklist — actionable, proportionate steps (high) vs. critical claims left unverifiable or a bloated checklist compensating for vague copy (low–mid).
+   - "comparison_and_pricing_signal" (0–20): usefulness of comparison_table. **Cap at 10 if you flagged price_vs_market or duplicate_media.**
+   - "buyer_preparedness" (0–20): practicality of buyer_script. **Cap at 10 if you flagged seller_refusal.**
+   - Cross-check before output: every risk_flag category must pull down the related bucket(s). Inconsistent scoring (e.g. vague_specs flag + listing_information ≥ 12) is invalid — lower the bucket scores.
+   - Example totals (before you assign subscores): 1 risk flag + mediocre copy ≈ 15 + ~8 + ~9 + ~9 + ~9 ≈ 50; 0 flags + strong PDP ≈ up to ~75; 3+ flags ≈ often below 35.
+   - "overall_score" = risk_flags_band + listing_information + verification_load + comparison_and_pricing_signal + buyer_preparedness (must equal 100).
+   - "score_rationale": one sentence explaining the headline score in buyer terms (mention main risks if any).
 
 Rules:
 - Be objective; do not invent specs not implied by the content.
@@ -177,6 +384,9 @@ Respond ONLY with a JSON object using EXACTLY these snake_case keys:
 - "risk_flags": array of { "category": "vague_specs"|"duplicate_media"|"price_vs_market"|"seller_refusal"|"other", "explanation": string }
 - "comparison_table": { "subject": string, "comparisons": array of exactly 3 objects with "title", optional "notes_or_url", optional "estimated_price_band", optional "differentiators", "source": "user_pasted"|"model_suggested" }
 - "buyer_script": { "seller_messages": string[], "return_policy_checklist": string[] }
+- "score_breakdown": { "risk_flags_band": integer, "listing_information": integer, "verification_load": integer, "comparison_and_pricing_signal": integer, "buyer_preparedness": integer } (each 0–20; five integers sum to 100)
+- "overall_score": integer (0–100, must match score_breakdown sum)
+- "score_rationale": string (one sentence)
 
 No markdown, no commentary outside JSON.`
 
@@ -361,12 +571,15 @@ function normalizeReview(raw: unknown): ProductListingReview {
     }
   }
 
+  const scoring = computeEnforcedBuyerDealScore(risk_flags, parsed)
+
   return {
     executive_summary,
     claim_checklist,
     risk_flags,
     comparison_table,
     buyer_script,
+    ...scoring,
   }
 }
 
@@ -669,5 +882,14 @@ export function toConvexReviewFields(review: ProductListingReview) {
       sellerMessages: review.buyer_script.seller_messages,
       returnPolicyChecklist: review.buyer_script.return_policy_checklist,
     },
+    buyerDealScore: review.overall_score,
+    buyerDealScoreBreakdown: {
+      riskFlagsBand: review.score_breakdown.risk_flags_band,
+      listingInformation: review.score_breakdown.listing_information,
+      verificationLoad: review.score_breakdown.verification_load,
+      comparisonPricing: review.score_breakdown.comparison_and_pricing_signal,
+      buyerPreparedness: review.score_breakdown.buyer_preparedness,
+    },
+    buyerDealScoreRationale: review.score_rationale || undefined,
   }
 }

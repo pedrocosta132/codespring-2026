@@ -16,7 +16,7 @@ Pressu is a website that evaluates **product listing URLs from any vendor or mar
 2. **Optional context** — User may paste similar listings (for comparison) and/or a seller chat transcript (for refusal-pattern analysis)
 3. **Crawler extracts data** — Firecrawl scrapes the page (title, description, images as URLs, raw markdown)
 4. **Listing check** — A fast Gemini classify pass on the scraped text; if the page is clearly not a product PDP, the evaluation completes with one `listing-classifier` review (executive summary only) and the three-model run is skipped. On classifier failure, the normal PDP flow runs.
-5. **AI evaluation** — OpenRouter produces structured JSON: claim checklist, risk flags, 3-way comparison table, buyer script
+5. **AI evaluation** — OpenRouter produces structured JSON: claim checklist, risk flags, 3-way comparison table, buyer script, and a **buyer deal score** (0–100) with breakdown
 6. **Live updates on the UI** — Convex reactive queries update as crawl and review complete
 
 ### Photo evaluation flow
@@ -32,7 +32,7 @@ Pressu is a website that evaluates **product listing URLs from any vendor or mar
 
 - **evaluations** — Main record per submission. Tracks pipeline status (`pending` → `crawling` → `crawled` → `evaluating` → `completed` / `failed`; photo skips crawl and goes `pending` → `evaluating`). Optional `submissionKind` (`listing` | `photo`), `photoStorageId`, `alternativesPaste`, `chatTranscriptPaste`.
 - **crawlResults** — Scraped listing data (title, description, image URLs, raw markdown). One-to-one with an evaluation. Photo evaluations use a placeholder row until the model updates the title.
-- **aiReviews** — AI evaluation per model. Listing fields: `executiveSummary`, `claimChecklist`, `riskFlags`, `comparisonTable`, `buyerScript`. Photo fields: `photoPriceAnalysis` (identified product, new/used market bands, caveats).
+- **aiReviews** — AI evaluation per model. Listing fields: `executiveSummary`, `claimChecklist`, `riskFlags`, `comparisonTable`, `buyerScript`, optional `buyerDealScore` / `buyerDealScoreBreakdown` / `buyerDealScoreRationale`. Photo fields: `photoPriceAnalysis` (identified product, new/used market bands, caveats). Listing-classifier and photo rows omit the numeric score.
 
 ### Key Design Decisions
 
@@ -46,6 +46,10 @@ Pressu is a website that evaluates **product listing URLs from any vendor or mar
 2. **Risk flags** — Categories: vague specs, duplicate media, price vs market, seller refusal, other
 3. **Comparison table** — Subject + 3 alternatives (`user_pasted` or `model_suggested`)
 4. **Buyer script** — Messages to seller + return/policy checklist
+5. **Buyer deal score (0–100)** — Five buckets of 0–20 each (must sum to 100). Calibrated so a typical average listing ≈ **50**; high scores are rare. Server enforces risk-flag band from `riskFlags.length`, caps buckets that conflict with flag categories (e.g. `vague_specs` → listing_information ≤ 8), and never inflates low model subscores.
+   - **Risk flags band**: 0 flags → 20; 1 → 15; 2 → 10; 3+ → 0
+   - **Listing information**, **verification load**, **comparison & pricing**, **buyer preparedness** — see prompt in `openrouter.ts`
+   - Shown on model tabs, report panel, and evaluation list (mean of models)
 
 ## Project Structure
 

@@ -66,6 +66,18 @@ export function reviewStatusLabel(status: Doc<'aiReviews'>['status']): string {
   }
 }
 
+export function buyerDealScoreTone(
+  score: number,
+): 'high' | 'mid' | 'low' {
+  if (score >= 70) return 'high'
+  if (score >= 40) return 'mid'
+  return 'low'
+}
+
+export function formatBuyerDealScore(score: number): string {
+  return `${score}/100`
+}
+
 export function riskCategoryLabel(
   category: NonNullable<Doc<'aiReviews'>['riskFlags']>[number]['category'],
 ): string {

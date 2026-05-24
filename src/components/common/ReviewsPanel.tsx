@@ -1,7 +1,9 @@
 import * as React from 'react'
 import type { Doc, Id } from '../../../convex/_generated/dataModel'
+import { BuyerDealScoreBadge } from '~/components/common/BuyerDealScoreBadge'
 import {
   defaultReviewId,
+  formatBuyerDealScore,
   modelTabLabel,
   sortReviewsByPipelineOrder,
 } from '~/components/common/EvaluationLabels'
@@ -151,6 +153,14 @@ export function ReviewsPanel({
           >
             {orderedReviews.map((review, index) => {
               const selected = review._id === selectedReviewId
+              const showScore =
+                review.status === 'completed' &&
+                review.buyerDealScore != null
+              const tabLabel = modelTabLabel(review.model)
+              const ariaLabel = showScore
+                ? `${tabLabel}, deal score ${formatBuyerDealScore(review.buyerDealScore!)}`
+                : tabLabel
+
               return (
                 <button
                   key={review._id}
@@ -159,6 +169,7 @@ export function ReviewsPanel({
                   id={`review-tab-${review._id}`}
                   aria-selected={selected}
                   aria-controls={`review-panel-${review._id}`}
+                  aria-label={ariaLabel}
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setSelectedReviewId(review._id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
@@ -170,9 +181,16 @@ export function ReviewsPanel({
                   )}
                 >
                   <span className="min-w-0 max-w-full break-words leading-snug">
-                    {modelTabLabel(review.model)}
+                    {tabLabel}
                   </span>
-                  <ReviewStatusBadge status={review.status} size="md" />
+                  {showScore || review.status !== 'completed' ? (
+                    <span className="flex flex-wrap items-center justify-center gap-2">
+                      {showScore ? (
+                        <BuyerDealScoreBadge score={review.buyerDealScore!} />
+                      ) : null}
+                      <ReviewStatusBadge status={review.status} size="md" />
+                    </span>
+                  ) : null}
                 </button>
               )
             })}

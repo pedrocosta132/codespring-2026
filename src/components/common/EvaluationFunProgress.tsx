@@ -29,9 +29,9 @@ const PHOTO_STATUS_LINES = [
 
 const FUN_STATUS_LINES = [
   'Crawling the web…',
-  'Searching to the ends of Middle-earth…',
+  'Searching the ends of Middle-earth…',
   'Teaching robots to comparison-shop.',
-  'Following the PDP brick road.',
+  'Following the product brick road.',
   'Taking the red link (it shows the markdown).',
   'Consulting the council of scraped headers.',
   'Spider-sensing… wait, wrong franchise.',
@@ -97,8 +97,7 @@ export function EvaluationFunProgress({
   React.useEffect(() => {
     if (reducedMotion) return
     const id = window.setInterval(
-      () =>
-        setLineIndex((i) => (i + 1) % statusLines.length),
+      () => setLineIndex((i) => (i + 1) % statusLines.length),
       LINE_CYCLE_MS,
     )
     return () => clearInterval(id)

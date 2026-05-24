@@ -12,6 +12,8 @@ export function ReviewStatusBadge({
   status: Doc<'aiReviews'>['status']
   size?: 'sm' | 'md'
 }) {
+  if (status === 'completed') return null
+
   return (
     <span
       className={cn(

@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
 import {
+  buyerDealScoreBreakdown,
   buyerScript,
   claimChecklistItem,
   comparisonTable,
@@ -55,6 +56,9 @@ export const updateReview = internalMutation({
     comparisonTable: v.optional(comparisonTable),
     buyerScript: v.optional(buyerScript),
     photoPriceAnalysis: v.optional(photoPriceAnalysis),
+    buyerDealScore: v.optional(v.number()),
+    buyerDealScoreBreakdown: v.optional(buyerDealScoreBreakdown),
+    buyerDealScoreRationale: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {

@@ -1,13 +1,114 @@
 import { v } from 'convex/values'
-import { mutation, query } from './_generated/server'
 import { internal } from './_generated/api'
 import { PHOTO_EVALUATION_URL } from './crawl'
+import { mutation, query } from './_generated/server'
+import type { QueryCtx } from './_generated/server'
+import type { Doc, Id } from './_generated/dataModel'
 
 const MAX_PASTE_CHARS = 10_000
+const SEARCH_NEEDLE_MAX_LEN = 200
+/** Max evaluations scanned newest-first before giving up finding enough matches. */
+const SEARCH_EVAL_SCAN_LIMIT = 300
+/** Description length included in searchable text (descriptions may be enormous). */
+const SEARCH_DESCRIPTION_CHARS = 1_600
+
+async function crawlForEvaluation(
+  ctx: QueryCtx,
+  evaluationId: Id<'evaluations'>,
+) {
+  return await ctx.db
+    .query('crawlResults')
+    .withIndex('by_evaluationId', (q) => q.eq('evaluationId', evaluationId))
+    .unique()
+}
+
+/** Lowercased searchable blob for substring / token filtering. */
+function evaluationSearchHaystack(
+  evaluation: Doc<'evaluations'>,
+  crawl: Doc<'crawlResults'> | null,
+): string {
+  const parts = [evaluation.url]
+  if (crawl !== null) {
+    if (crawl.title) parts.push(crawl.title)
+    if (crawl.description)
+      parts.push(crawl.description.slice(0, SEARCH_DESCRIPTION_CHARS))
+    parts.push(crawl.url)
+    if (crawl.sourceWebsite) parts.push(crawl.sourceWebsite)
+  }
+  return parts.filter(Boolean).join('\n').toLowerCase()
+}
+
+function searchTermsNormalized(needle: string): ReadonlyArray<string> {
+  return needle.trim().toLowerCase().split(/\s+/).filter(Boolean)
+}
+
+function haystackMatchesTerms(
+  haystack: string,
+  terms: ReadonlyArray<string>,
+): boolean {
+  return terms.every((t) => haystack.includes(t))
+}
+
+async function thumbnailListItemForEvaluation(
+  ctx: QueryCtx,
+  evaluation: Doc<'evaluations'>,
+  crawlPrefetched: Doc<'crawlResults'> | null | undefined,
+): Promise<{
+  _id: Id<'evaluations'>
+  _creationTime: number
+  url: string
+  status: Doc<'evaluations'>['status']
+  submissionKind: 'listing' | 'photo'
+  thumbnailUrl?: string
+  listingTitle?: string
+  buyerDealScore?: number
+}> {
+  const crawl =
+    crawlPrefetched !== undefined
+      ? crawlPrefetched
+      : await crawlForEvaluation(ctx, evaluation._id)
+
+  let thumbnailUrl: string | undefined
+  if (evaluation.photoStorageId) {
+    thumbnailUrl = await resolvePhotoImageUrl(ctx, evaluation.photoStorageId)
+  } else {
+    const images = crawl?.images
+    thumbnailUrl =
+      images !== undefined && images.length > 0 ? images[0] : undefined
+  }
+
+  const reviews = await ctx.db
+    .query('aiReviews')
+    .withIndex('by_evaluationId', (q) => q.eq('evaluationId', evaluation._id))
+    .take(20)
+
+  const reviewScores = reviews
+    .map((review) => review.buyerDealScore)
+    .filter((score): score is number => score != null)
+
+  const buyerDealScore =
+    reviewScores.length > 0
+      ? Math.round(
+          reviewScores.reduce((sum, score) => sum + score, 0) /
+            reviewScores.length,
+        )
+      : undefined
+
+  return {
+    _id: evaluation._id,
+    _creationTime: evaluation._creationTime,
+    url: evaluation.url,
+    status: evaluation.status,
+    submissionKind: evaluation.submissionKind ?? 'listing',
+    thumbnailUrl,
+    listingTitle: crawl?.title,
+    buyerDealScore,
+  }
+}
 
 async function resolvePhotoImageUrl(
-  ctx: { storage: { getUrl: (id: import('./_generated/dataModel').Id<'_storage'>) => Promise<string | null> } },
-  photoStorageId: import('./_generated/dataModel').Id<'_storage'> | undefined,
+  ctx: { storage: { getUrl: (id: Id<'_storage'>) => Promise<string | null> } },
+  photoStorageId: Id<'_storage'> | undefined,
 ): Promise<string | undefined> {
   if (!photoStorageId) return undefined
   const url = await ctx.storage.getUrl(photoStorageId)
@@ -164,41 +265,45 @@ export const list = query({
 export const listWithThumbnails = query({
   args: {
     limit: v.optional(v.number()),
+    /** Case-insensitive: every whitespace-separated token must appear somewhere in listing URL/title/description. */
+    search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const capped = Math.min(Math.max(args.limit ?? 48, 1), 100)
-    const evaluations = await ctx.db
-      .query('evaluations')
-      .order('desc')
-      .take(capped)
+    const rawNeedle =
+      typeof args.search === 'string'
+        ? args.search.trim().slice(0, SEARCH_NEEDLE_MAX_LEN)
+        : ''
+
+    const terms = searchTermsNormalized(rawNeedle)
 
     const items = []
-    for (const evaluation of evaluations) {
-      const crawl = await ctx.db
-        .query('crawlResults')
-        .withIndex('by_evaluationId', (q) =>
-          q.eq('evaluationId', evaluation._id),
+
+    if (terms.length === 0) {
+      const evaluations = await ctx.db
+        .query('evaluations')
+        .order('desc')
+        .take(capped)
+
+      for (const evaluation of evaluations) {
+        items.push(
+          await thumbnailListItemForEvaluation(ctx, evaluation, undefined),
         )
-        .unique()
-
-      let thumbnailUrl: string | undefined
-      if (evaluation.photoStorageId) {
-        thumbnailUrl = await resolvePhotoImageUrl(ctx, evaluation.photoStorageId)
-      } else {
-        const images = crawl?.images
-        thumbnailUrl =
-          images !== undefined && images.length > 0 ? images[0] : undefined
       }
+      return items
+    }
 
-      items.push({
-        _id: evaluation._id,
-        _creationTime: evaluation._creationTime,
-        url: evaluation.url,
-        status: evaluation.status,
-        submissionKind: evaluation.submissionKind ?? 'listing',
-        thumbnailUrl,
-        listingTitle: crawl?.title,
-      })
+    let scanned = 0
+    for await (const evaluation of ctx.db.query('evaluations').order('desc')) {
+      if (items.length >= capped) break
+      if (scanned >= SEARCH_EVAL_SCAN_LIMIT) break
+      scanned += 1
+
+      const crawl = await crawlForEvaluation(ctx, evaluation._id)
+      const haystack = evaluationSearchHaystack(evaluation, crawl)
+      if (!haystackMatchesTerms(haystack, terms)) continue
+
+      items.push(await thumbnailListItemForEvaluation(ctx, evaluation, crawl))
     }
     return items
   },
@@ -219,10 +324,7 @@ export const getCrawlResult = query({
     if (!crawl) return null
 
     const evaluation = await ctx.db.get('evaluations', args.evaluationId)
-    const photoUrl = await resolvePhotoImageUrl(
-      ctx,
-      evaluation?.photoStorageId,
-    )
+    const photoUrl = await resolvePhotoImageUrl(ctx, evaluation?.photoStorageId)
     if (photoUrl) {
       return { ...crawl, images: [photoUrl] }
     }

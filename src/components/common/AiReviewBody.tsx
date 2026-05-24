@@ -1,6 +1,7 @@
 import { CheckIcon, XIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Doc } from '../../../convex/_generated/dataModel'
+import { BuyerDealScoreSummary } from '~/components/common/BuyerDealScoreBadge'
 import { riskCategoryLabel } from '~/components/common/EvaluationLabels'
 import { cn } from '~/lib/utils'
 
@@ -45,6 +46,8 @@ export function AiReviewBody({ review }: { review: Doc<'aiReviews'> }) {
 
   return (
     <div className="flex flex-col gap-12 md:gap-14 lg:gap-16">
+      <BuyerDealScoreSummary review={review} />
+
       {review.executiveSummary ? (
         <section aria-labelledby={`${review._id}-summary-heading`}>
           <SectionTitle id={`${review._id}-summary-heading`}>

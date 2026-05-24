@@ -78,7 +78,7 @@ export const HomeHeroSection = React.memo(function HomeHeroSection() {
               type="submit"
               size="lg"
               disabled={isSubmitting}
-              className="shrink-0 px-8"
+              className="shrink-0 px-8 h-[44px]"
             >
               {isSubmitting ? 'Starting…' : 'Evaluate'}
             </Button>

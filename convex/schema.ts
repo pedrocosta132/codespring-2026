@@ -78,6 +78,15 @@ export const photoPriceAnalysis = v.object({
   caveats: v.array(v.string()),
 })
 
+/** Five buckets (0–20 each) that sum to 100 with buyerDealScore. */
+export const buyerDealScoreBreakdown = v.object({
+  riskFlagsBand: v.number(),
+  listingInformation: v.number(),
+  verificationLoad: v.number(),
+  comparisonPricing: v.number(),
+  buyerPreparedness: v.number(),
+})
+
 export default defineSchema({
   evaluations: defineTable({
     url: v.string(),
@@ -109,6 +118,9 @@ export default defineSchema({
     comparisonTable: v.optional(comparisonTable),
     buyerScript: v.optional(buyerScript),
     photoPriceAnalysis: v.optional(photoPriceAnalysis),
+    buyerDealScore: v.optional(v.number()),
+    buyerDealScoreBreakdown: v.optional(buyerDealScoreBreakdown),
+    buyerDealScoreRationale: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
     completedAt: v.optional(v.number()),
   })
