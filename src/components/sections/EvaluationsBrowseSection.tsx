@@ -12,13 +12,7 @@ export const EvaluationsBrowseSection = React.memo(
     return (
       <HomeLayout>
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 sm:px-8">
-          <header className="flex flex-col gap-2">
-            <Link
-              to="/"
-              className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-            >
-              ← Home
-            </Link>
+          <div className="flex flex-col gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">
               All evaluations
             </h1>
@@ -26,7 +20,7 @@ export const EvaluationsBrowseSection = React.memo(
               Newest first. Thumbnails use the first image from the scraped
               listing when the crawler captured one.
             </p>
-          </header>
+          </div>
 
           {rows === undefined ? (
             <p className="text-muted-foreground text-sm">Loading…</p>

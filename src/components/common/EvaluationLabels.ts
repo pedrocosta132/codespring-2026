@@ -8,6 +8,7 @@ export const AI_MODEL_PIPELINE_ORDER = [
 ] as const
 
 const MODEL_TAB_LABELS: Record<string, string> = {
+  'listing-classifier': 'Listing check',
   'gemini-photo': 'Gemini · Photo',
   'gemini-flash-lite': 'Gemini Flash Lite',
   'gpt-4o-mini': 'GPT-4o Mini',

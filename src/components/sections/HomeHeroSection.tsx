@@ -7,6 +7,7 @@ import { PhotoCaptureDialog } from '~/components/common/PhotoCaptureDialog'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import type { Id } from '../../../convex/_generated/dataModel'
+import { CameraIcon } from 'lucide-react'
 
 export const HomeHeroSection = React.memo(function HomeHeroSection() {
   const navigate = useNavigate()
@@ -83,15 +84,17 @@ export const HomeHeroSection = React.memo(function HomeHeroSection() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col items-center gap-3">
             <span className="text-muted-foreground text-sm">or</span>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="lg"
               disabled={isSubmitting}
               onClick={() => setPhotoDialogOpen(true)}
+              className="text-muted-foreground"
             >
+              <CameraIcon aria-hidden />
               Take photo
             </Button>
           </div>

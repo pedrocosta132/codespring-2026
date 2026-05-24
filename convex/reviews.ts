@@ -8,6 +8,25 @@ import {
   riskFlagItem,
 } from './schema'
 
+export const finalizeNonProductListing = internalMutation({
+  args: {
+    evaluationId: v.id('evaluations'),
+    message: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert('aiReviews', {
+      evaluationId: args.evaluationId,
+      model: 'listing-classifier',
+      status: 'completed',
+      executiveSummary: args.message,
+      completedAt: Date.now(),
+    })
+    await ctx.db.patch('evaluations', args.evaluationId, {
+      status: 'completed',
+    })
+  },
+})
+
 export const createPendingReview = internalMutation({
   args: {
     evaluationId: v.id('evaluations'),

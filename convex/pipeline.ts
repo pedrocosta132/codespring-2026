@@ -3,6 +3,8 @@ import { internalAction, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import { scrapeUrl } from './firecrawl'
 import {
+  classifyUrlAsProductListing,
+  NOT_A_PRODUCT_LISTING_MESSAGE,
   reviewProductFromPhoto,
   reviewProductListing,
   toConvexPhotoReviewFields,
@@ -52,7 +54,7 @@ export const startCrawl = internalAction({
         sourceWebsite: scraped.sourceWebsite,
       })
 
-      await ctx.scheduler.runAfter(0, internal.pipeline.startReviews, {
+      await ctx.scheduler.runAfter(0, internal.pipeline.gateListingOrStartReviews, {
         evaluationId: args.evaluationId,
       })
     } catch (error) {
@@ -62,6 +64,42 @@ export const startCrawl = internalAction({
         errorMessage: error instanceof Error ? error.message : 'Crawl failed',
       })
     }
+  },
+})
+
+/** After crawl: skip multi-model PDP analysis when the URL is clearly not a product page. */
+export const gateListingOrStartReviews = internalAction({
+  args: {
+    evaluationId: v.id('evaluations'),
+  },
+  handler: async (ctx, args) => {
+    try {
+      const crawlResult = await ctx.runQuery(internal.pipeline.getCrawlResult, {
+        evaluationId: args.evaluationId,
+      })
+      if (crawlResult) {
+        const isProduct = await classifyUrlAsProductListing({
+          url: crawlResult.url,
+          title: crawlResult.title,
+          description: crawlResult.description,
+          rawContent: crawlResult.rawContent,
+          sourceWebsite: crawlResult.sourceWebsite,
+        })
+        if (!isProduct) {
+          await ctx.runMutation(internal.reviews.finalizeNonProductListing, {
+            evaluationId: args.evaluationId,
+            message: NOT_A_PRODUCT_LISTING_MESSAGE,
+          })
+          return
+        }
+      }
+    } catch {
+      // If classification fails, continue with the normal review pipeline.
+    }
+
+    await ctx.scheduler.runAfter(0, internal.pipeline.startReviews, {
+      evaluationId: args.evaluationId,
+    })
   },
 })
 

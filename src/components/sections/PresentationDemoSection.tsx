@@ -14,11 +14,10 @@ const DEMO_INTERLUDE_SLIDES: Array<SlideSpec> = [
     title: 'Project structure',
     subtitle: 'What was used',
     bullets: [
-      'Frontend: TanStack Start, React, Tailwind + shadcn/ui',
-      'Backend: Convex (real-time database, serverless functions)',
-      'Build: Vite',
-      'Sraping: Firecrawl',
-      'AI: OpenRouter (gemini-flash-lite, gpt-4o-mini, deepseek-v3)',
+      'Frontend — TanStack Start + Router, React 19, Tailwind, shadcn/ui.',
+      'Backend — Convex for reactive reads, server mutations, file storage on the evaluation pipeline.',
+      'Scraping — Firecrawl v2 scrape converts arbitrary PDP URLs into markdown + structured media.',
+      'AI — OpenRouter routes listing classifier, tri-model reviews, and Gemini photo SKU pass.',
     ],
   },
   {

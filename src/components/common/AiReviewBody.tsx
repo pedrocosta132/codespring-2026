@@ -50,10 +50,17 @@ export function AiReviewBody({ review }: { review: Doc<'aiReviews'> }) {
           <SectionTitle id={`${review._id}-summary-heading`}>
             Executive summary
           </SectionTitle>
-          <p className="text-muted-foreground mb-6 max-w-prose text-base md:mb-7 md:text-lg">
-            Key takeaways before you dive into the checklist.
-          </p>
-          <SurfaceCard className="p-7 text-[1.0625rem] leading-[1.55] md:p-9 md:text-lg md:leading-[1.6]">
+          {review.model !== 'listing-classifier' ? (
+            <p className="text-muted-foreground mb-6 max-w-prose text-base md:mb-7 md:text-lg">
+              Key takeaways before you dive into the checklist.
+            </p>
+          ) : null}
+          <SurfaceCard
+            className={cn(
+              'p-7 text-[1.0625rem] leading-[1.55] md:p-9 md:text-lg md:leading-[1.6]',
+              review.model === 'listing-classifier' && 'mt-6 md:mt-7',
+            )}
+          >
             {review.executiveSummary}
           </SurfaceCard>
         </section>

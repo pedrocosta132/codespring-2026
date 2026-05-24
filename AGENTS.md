@@ -15,8 +15,9 @@ Pressu is a website that evaluates **product listing URLs from any vendor or mar
 1. **User submits a URL** — A product listing link from any e-commerce site or vendor PDP
 2. **Optional context** — User may paste similar listings (for comparison) and/or a seller chat transcript (for refusal-pattern analysis)
 3. **Crawler extracts data** — Firecrawl scrapes the page (title, description, images as URLs, raw markdown)
-4. **AI evaluation** — OpenRouter produces structured JSON: claim checklist, risk flags, 3-way comparison table, buyer script
-5. **Live updates on the UI** — Convex reactive queries update as crawl and review complete
+4. **Listing check** — A fast Gemini classify pass on the scraped text; if the page is clearly not a product PDP, the evaluation completes with one `listing-classifier` review (executive summary only) and the three-model run is skipped. On classifier failure, the normal PDP flow runs.
+5. **AI evaluation** — OpenRouter produces structured JSON: claim checklist, risk flags, 3-way comparison table, buyer script
+6. **Live updates on the UI** — Convex reactive queries update as crawl and review complete
 
 ### Photo evaluation flow
 
@@ -65,9 +66,9 @@ convex/
   evaluations.ts        # Public submit/queries
   crawl.ts              # Internal crawl mutations
   reviews.ts            # Internal review mutations
-  pipeline.ts           # Crawl → review orchestration
+  pipeline.ts           # Crawl → listing gate → review orchestration
   firecrawl.ts          # Firecrawl scrape client
-  openrouter.ts         # OpenRouter product evaluation client (+ photo vision)
+  openrouter.ts         # OpenRouter listing classifier, PDP review JSON (+ photo vision)
 ```
 
 Photo UI: `PhotoCaptureDialog`, `PhotoAiReviewBody` in `src/components/common/`.

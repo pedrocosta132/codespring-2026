@@ -48,6 +48,110 @@ export type ProductListingReview = {
   }
 }
 
+/** Shown when the URL is classified as not a product listing page. */
+export const NOT_A_PRODUCT_LISTING_MESSAGE =
+  "This isn't a product listing."
+
+const LISTING_CLASSIFIER_PROMPT = `You classify scraped webpage content.
+
+Return true ONLY if this is essentially a single product detail / listing page (something a buyer could evaluate as one purchasable item — marketplace PDP, vendor product page, classified ad focused on one item).
+
+Return false for homepages, blogs, news, wikis, forums, generic landing pages, search/category grids without one clear focal product, login walls with no product, or pages that are not about selling one specific item.
+
+Respond ONLY with JSON using EXACTLY this shape (no markdown):
+{"is_product_listing": true or false}`
+
+function buildClassificationUserContent(input: {
+  url: string
+  title?: string
+  description?: string
+  rawContent: string
+  sourceWebsite?: string
+}): string {
+  const parts: Array<string> = []
+  parts.push(`URL: ${input.url}`)
+  if (input.sourceWebsite) parts.push(`Site hint: ${input.sourceWebsite}`)
+  if (input.title) parts.push(`Title: ${input.title}`)
+  if (input.description) parts.push(`Description: ${input.description}`)
+  parts.push('')
+  parts.push('--- Page excerpt (markdown) ---')
+  parts.push(input.rawContent.slice(0, 12_000))
+  return parts.join('\n')
+}
+
+/**
+ * Lightweight check after crawl to avoid running full evaluations on non-PDPs.
+ * On ambiguity or failure, callers should assume it is a product listing.
+ */
+export async function classifyUrlAsProductListing(input: {
+  url: string
+  title?: string
+  description?: string
+  rawContent: string
+  sourceWebsite?: string
+}): Promise<boolean> {
+  const apiKey = process.env.OPENROUTER_API_KEY
+  if (!apiKey) {
+    throw new Error(
+      'OPENROUTER_API_KEY is not set. Run: npx convex env set OPENROUTER_API_KEY <your-key>',
+    )
+  }
+
+  const routerModel = MODEL_MAP['gemini-flash-lite']
+
+  const res = await fetch(OPENROUTER_API_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: routerModel,
+      messages: [
+        { role: 'system', content: LISTING_CLASSIFIER_PROMPT },
+        {
+          role: 'user',
+          content: buildClassificationUserContent(input),
+        },
+      ],
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+    }),
+  })
+
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(
+      `OpenRouter classify failed (${res.status}): ${body.slice(0, 400)}`,
+    )
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>
+    error?: { message?: string }
+  }
+
+  if (json.error) {
+    throw new Error(
+      `OpenRouter error: ${json.error.message ?? 'Unknown error'}`,
+    )
+  }
+
+  const content = json.choices?.[0]?.message?.content
+  if (!content) {
+    throw new Error('OpenRouter classify returned empty content')
+  }
+
+  const parsed = JSON.parse(content) as Record<string, unknown>
+  const flag =
+    parsed.is_product_listing ??
+    parsed.isProductListing
+
+  if (typeof flag === 'boolean') return flag
+  if (flag === 'false') return false
+  return true
+}
+
 const SYSTEM_PROMPT = `You are a skeptical e-commerce and procurement analyst. You receive scraped content from a product listing page on any marketplace or vendor site. Produce a structured, rigorous, buyer-focused evaluation in English.
 
 Your job:
